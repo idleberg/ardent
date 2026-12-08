@@ -578,6 +578,9 @@ fn print_instruction(
 }
 
 fn print_trailing_comment(comment: &TrailingComment, options: &FormatterOptions) -> String {
+	if comment.style == CommentStyle::Block {
+		return format!("/*{}*/", comment.value);
+	}
 	marked_comment(&comment.style, &comment.value, options)
 }
 

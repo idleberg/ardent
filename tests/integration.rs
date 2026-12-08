@@ -460,3 +460,13 @@ fn unknown_compiler_keyword_with_known_prefix_unchanged() {
 	let input = "!if1\nDetailPrint \"x\"\n";
 	assert_eq!(f.format(input).unwrap(), input);
 }
+
+// Spec §11/§12: a label keeps its trailing block comment; read as an instruction, it no longer compiles.
+#[test]
+fn label_with_trailing_block_comment_unchanged() {
+	let f = formatter_lf();
+	let input = "Function f\n\tdone: /* c */\nFunctionEnd\n";
+	let first = f.format(input).unwrap();
+	assert_eq!(first, input);
+	assert_eq!(f.format(&first).unwrap(), first);
+}

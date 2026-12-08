@@ -12,9 +12,9 @@ pub enum CommentStyle {
 /// A trailing comment attached to an instruction or label.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrailingComment {
-	/// The comment style (`#` or `;`).
+	/// The comment style (`#` or `;`, or a block comment on a label).
 	pub style: CommentStyle,
-	/// The comment text (without the leading marker).
+	/// The comment text (without the markers).
 	pub value: String,
 }
 
@@ -102,7 +102,7 @@ peg::parser! {
 
 		rule quoted_label_line() -> CSTNode
 			= _() "\"" name:$((!":\"" [^ '"'])*) ":" "\"" !":"
-			  trailing:trailing_comment()? _() line_end() {
+			  trailing:label_trailing_comment()? _() line_end() {
 				CSTNode::Label {
 					name: name.to_string(),
 					comment: trailing,
@@ -111,7 +111,7 @@ peg::parser! {
 
 		rule label_line() -> CSTNode
 			= _() name:$(label_segment()+) ":" !":"
-			  trailing:trailing_comment()? _() line_end() {
+			  trailing:label_trailing_comment()? _() line_end() {
 				CSTNode::Label {
 					name: name.to_string(),
 					comment: trailing,
@@ -206,6 +206,14 @@ peg::parser! {
 					style: if s == "#" { CommentStyle::Hash } else { CommentStyle::Semicolon },
 					value: value.trim().to_string(),
 				}
+			}
+
+		// ponytail: single-line block comments only; a multi-line one after a label still parses as
+		// an instruction.
+		rule label_trailing_comment() -> TrailingComment
+			= trailing_comment()
+			/ _() "/*" value:$((!"*/" [^ '\r' | '\n'])*) "*/" {
+				TrailingComment { style: CommentStyle::Block, value: value.to_string() }
 			}
 
 		rule _()
