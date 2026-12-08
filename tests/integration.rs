@@ -445,3 +445,18 @@ fn idempotent_comment_style() {
 		assert_eq!(first, second);
 	}
 }
+
+// Spec §6.4: a word that starts with a known keyword but is not one is kept as written.
+#[test]
+fn unknown_keyword_with_known_prefix_unchanged() {
+	let f = formatter_lf();
+	let input = "Section_x \"arg\"\n";
+	assert_eq!(f.format(input).unwrap(), input);
+}
+
+#[test]
+fn unknown_compiler_keyword_with_known_prefix_unchanged() {
+	let f = formatter_lf();
+	let input = "!if1\nDetailPrint \"x\"\n";
+	assert_eq!(f.format(input).unwrap(), input);
+}
