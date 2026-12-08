@@ -225,48 +225,20 @@ fn normalize_quotes(arg: &str, single_quote: bool) -> String {
 		return arg.to_string();
 	};
 
-	let target = if single_quote { '\'' } else { '"' };
+	let (preferred, other) = if single_quote {
+		('\'', '"')
+	} else {
+		('"', '\'')
+	};
 	let content = unescape_inner(inner);
 
-	let has_double = content.contains('"');
-	let has_single = content.contains('\'');
-	let has_backtick = content.contains('`');
-
-	if !has_double && !has_single {
-		if target == '"' {
-			return format!("\"{content}\"");
-		}
-		return format!("'{content}'");
+	match [preferred, other, '`']
+		.into_iter()
+		.find(|q| !content.contains(*q))
+	{
+		Some(q) => format!("{q}{content}{q}"),
+		None => format!("\"{}\"", escape_for_double(&content)),
 	}
-
-	let has_target = if target == '"' {
-		has_double
-	} else {
-		has_single
-	};
-
-	if !has_target {
-		if target == '"' {
-			return format!("\"{content}\"");
-		}
-		return format!("'{content}'");
-	}
-
-	let alt = if target == '"' { '\'' } else { '"' };
-	let has_alt = if alt == '"' { has_double } else { has_single };
-
-	if !has_alt {
-		if alt == '"' {
-			return format!("\"{content}\"");
-		}
-		return format!("'{content}'");
-	}
-
-	if !has_backtick {
-		return format!("`{content}`");
-	}
-
-	format!("\"{}\"", escape_for_double(&content))
 }
 
 /// Returns the index just past the delimiter closing a `$`-group starting at `start`, where
@@ -540,41 +512,16 @@ fn print_instruction(
 		.map(|a| normalize_arg(a, instr_params, options.single_quote))
 		.collect();
 
-	let joined = if is_arithmetic {
-		normalized.join(" ")
-	} else {
-		join_with_compact_pipes(&normalized)
-	};
-
-	let indent = indent_str(level, options);
-
-	if options.print_width > 0 && !normalized.is_empty() {
-		let trailing = comment.map(|c| print_trailing_comment(c, options));
-		return wrap_instruction(
-			canonical_kw,
-			&normalized,
-			trailing.as_deref(),
-			&indent,
-			is_arithmetic,
-			options,
-			eol,
-		);
-	}
-
-	let parts = if normalized.is_empty() {
-		canonical_kw.to_string()
-	} else {
-		format!("{canonical_kw} {joined}")
-	};
-
-	let mut line = format!("{indent}{parts}");
-
-	if let Some(c) = comment {
-		line.push(' ');
-		line.push_str(&print_trailing_comment(c, options));
-	}
-
-	line
+	let trailing = comment.map(|c| print_trailing_comment(c, options));
+	wrap_instruction(
+		canonical_kw,
+		&normalized,
+		trailing.as_deref(),
+		&indent_str(level, options),
+		is_arithmetic,
+		options,
+		eol,
+	)
 }
 
 fn print_trailing_comment(comment: &TrailingComment, options: &FormatterOptions) -> String {
@@ -617,8 +564,8 @@ fn wrap_instruction(
 		format!("{indent}{keyword} {}", join_fn(args))
 	};
 
-	// A trailing comment does not count toward the width (§10).
-	if single_line.chars().count() <= options.print_width {
+	// Width 0 disables wrapping. A trailing comment does not count toward the width (§10).
+	if options.print_width == 0 || single_line.chars().count() <= options.print_width {
 		return match trailing_comment {
 			Some(c) => format!("{single_line} {c}"),
 			None => single_line,
@@ -1525,6 +1472,27 @@ mod tests {
 			normalize_quotes("\"a $\\\"quote$\\\" with ' and `\"", true),
 			"\"a $\\\"quote$\\\" with ' and `\""
 		);
+	}
+
+	#[test]
+	fn quotes_every_mix_of_quote_chars() {
+		// (content, preferred double, preferred single); content is written into a
+		// double-quoted source with its `"` escaped.
+		let cases = [
+			("x", "\"x\"", "'x'"),
+			("\"", "'\"'", "'\"'"),
+			("'", "\"'\"", "\"'\""),
+			("`", "\"`\"", "'`'"),
+			("\"'", "`\"'`", "`\"'`"),
+			("\"`", "'\"`'", "'\"`'"),
+			("'`", "\"'`\"", "\"'`\""),
+			("\"'`", "\"$\\\"'`\"", "\"$\\\"'`\""),
+		];
+		for (content, double, single) in cases {
+			let source = format!("\"{}\"", content.replace('"', "$\\\""));
+			assert_eq!(normalize_quotes(&source, false), double, "{content}");
+			assert_eq!(normalize_quotes(&source, true), single, "{content}");
+		}
 	}
 
 	#[test]
