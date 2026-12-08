@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 use clap_complete::{Shell, generate};
-use glob::glob;
+use glob::{Pattern, glob};
 
 use ardent::{CommentStyle, EndOfLine, Formatter, FormatterOptions};
 
@@ -166,27 +166,37 @@ fn dent_options_from(args: &FormattingArgs) -> FormatterOptions {
 	}
 }
 
-fn resolve_files(patterns: &[String]) -> Vec<PathBuf> {
+/// Expands the command-line paths and patterns into files, and returns them with the number of
+/// patterns that matched nothing. Each of those is logged as an error. A path that exists is
+/// taken as written rather than read as a pattern, so names containing `[` work.
+fn resolve_files(patterns: &[String]) -> (Vec<PathBuf>, usize) {
 	let mut files = Vec::new();
+	let mut unmatched = 0;
 	for pattern in patterns {
 		let path = Path::new(pattern);
 		let effective_patterns = if path.is_dir() {
-			let base = pattern.trim_end_matches('/');
+			let base = Pattern::escape(pattern.trim_end_matches('/'));
 			vec![format!("{base}/*.nsi"), format!("{base}/*.nsh")]
+		} else if path.exists() {
+			files.push(path.to_path_buf());
+			continue;
 		} else {
 			vec![pattern.clone()]
 		};
 
+		let before = files.len();
 		for pat in &effective_patterns {
 			match glob(pat) {
 				Ok(paths) => files.extend(paths.flatten()),
-				Err(e) => {
-					logger_warn!("invalid glob pattern '{}': {}", pat, e);
-				}
+				Err(e) => logger_warn!("invalid glob pattern '{}': {}", pat, e),
 			}
 		}
+		if files.len() == before {
+			logger_error!("{} matches no files.", blue(&pattern));
+			unmatched += 1;
+		}
 	}
-	files
+	(files, unmatched)
 }
 
 fn is_nsis_file(path: &Path) -> bool {
@@ -322,7 +332,7 @@ fn run_format(
 		return ExitCode::SUCCESS;
 	}
 
-	let files = resolve_files(patterns);
+	let (files, num_unmatched) = resolve_files(patterns);
 	if files.is_empty() {
 		logger_error!("no valid input files provided, exiting.");
 		return ExitCode::from(1);
@@ -389,7 +399,7 @@ fn run_format(
 		logger_success!("Completed in {}ms. {}", outer_duration, summary);
 	}
 
-	if num_errors + num_write_errors > 0 {
+	if num_errors + num_write_errors + num_unmatched > 0 {
 		ExitCode::from(2)
 	} else {
 		ExitCode::SUCCESS
@@ -439,7 +449,7 @@ fn run_check(
 		};
 	}
 
-	let files = resolve_files(patterns);
+	let (files, num_unmatched) = resolve_files(patterns);
 	if files.is_empty() {
 		logger_error!("no valid input files provided, exiting.");
 		return ExitCode::from(2);
@@ -506,7 +516,7 @@ fn run_check(
 
 	// A file that could not be read or parsed was never checked at all, so it outranks
 	// "found formatting issues" — report it as an error instead.
-	if num_errors + num_write_errors > 0 {
+	if num_errors + num_write_errors + num_unmatched > 0 {
 		ExitCode::from(2)
 	} else if num_issues > 0 {
 		ExitCode::from(1)
@@ -606,7 +616,7 @@ mod tests {
 		fs::write(dir.path().join("c.txt"), "").unwrap();
 
 		let patterns = vec![dir.path().to_str().unwrap().to_string()];
-		let files = resolve_files(&patterns);
+		let (files, _) = resolve_files(&patterns);
 
 		assert_eq!(files.len(), 2);
 		assert!(files.iter().any(|f| f.extension().unwrap() == "nsi"));
@@ -622,7 +632,7 @@ mod tests {
 		fs::write(sub.join("nested.nsi"), "").unwrap();
 
 		let patterns = vec![dir.path().to_str().unwrap().to_string()];
-		let files = resolve_files(&patterns);
+		let (files, _) = resolve_files(&patterns);
 
 		assert_eq!(files.len(), 1);
 		assert!(files[0].file_name().unwrap() == "top.nsi");

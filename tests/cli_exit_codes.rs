@@ -101,3 +101,71 @@ fn check_skips_a_dangling_symlink_instead_of_failing() {
 
 	assert_eq!(result.code, Some(0));
 }
+
+#[test]
+fn check_exits_with_an_error_when_a_named_file_does_not_exist() {
+	let dir = tempfile::tempdir().unwrap();
+	let good = dir.path().join("good.nsi");
+	fs::write(&good, FORMATTED).unwrap();
+
+	let missing = dir.path().join("typo.nsi");
+	let result = run(
+		"check",
+		&[good.to_str().unwrap(), missing.to_str().unwrap()],
+	);
+
+	// A renamed script must not let CI go green.
+	assert_eq!(result.code, Some(2));
+}
+
+#[test]
+fn format_exits_with_an_error_when_a_named_file_does_not_exist() {
+	let dir = tempfile::tempdir().unwrap();
+	let good = dir.path().join("good.nsi");
+	fs::write(&good, FORMATTED).unwrap();
+
+	let missing = dir.path().join("typo.nsi");
+	let result = run(
+		"format",
+		&[good.to_str().unwrap(), missing.to_str().unwrap()],
+	);
+
+	assert_eq!(result.code, Some(2));
+	assert_eq!(result.stdout, FORMATTED);
+}
+
+#[test]
+fn check_exits_with_an_error_when_a_wildcard_matches_nothing() {
+	let dir = tempfile::tempdir().unwrap();
+	let good = dir.path().join("good.nsi");
+	fs::write(&good, FORMATTED).unwrap();
+
+	let empty = format!("{}/*.nsh", dir.path().display());
+	let result = run("check", &[good.to_str().unwrap(), &empty]);
+
+	assert_eq!(result.code, Some(2));
+}
+
+#[test]
+fn check_reads_a_file_with_brackets_in_its_name() {
+	let dir = tempfile::tempdir().unwrap();
+	let file = dir.path().join("My [App].nsi");
+	fs::write(&file, FORMATTED).unwrap();
+
+	let result = run("check", &[file.to_str().unwrap()]);
+
+	assert_eq!(result.code, Some(0));
+}
+
+#[test]
+fn check_reads_a_folder_with_brackets_in_its_name() {
+	let dir = tempfile::tempdir().unwrap();
+	let folder = dir.path().join("My [App]");
+	fs::create_dir(&folder).unwrap();
+	fs::write(folder.join("x.nsi"), UNFORMATTED).unwrap();
+
+	let result = run("check", &[folder.to_str().unwrap()]);
+
+	// 1, not 2: the file inside was found and checked.
+	assert_eq!(result.code, Some(1));
+}
