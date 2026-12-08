@@ -323,6 +323,9 @@ fn run_format(
 	};
 
 	if patterns.is_empty() {
+		if write {
+			logger_warn!("the \"--write\" option is ignored when reading from stdin.");
+		}
 		let (raw_contents, result) = match format_stdin(&formatter) {
 			Ok(r) => r,
 			Err(code) => return code,
@@ -335,7 +338,7 @@ fn run_format(
 	let (files, num_unmatched) = resolve_files(patterns);
 	if files.is_empty() {
 		logger_error!("no valid input files provided, exiting.");
-		return ExitCode::from(1);
+		return ExitCode::from(2);
 	}
 
 	if write {

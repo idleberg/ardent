@@ -1,5 +1,6 @@
 use std::fs;
-use std::process::Command;
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 const UNFORMATTED: &str = "Section \"demo\"\n  DetailPrint \"x\"\nSectionEnd\n";
 const FORMATTED: &str = "Section \"demo\"\n\tDetailPrint \"x\"\nSectionEnd\n";
@@ -168,4 +169,38 @@ fn check_reads_a_folder_with_brackets_in_its_name() {
 
 	// 1, not 2: the file inside was found and checked.
 	assert_eq!(result.code, Some(1));
+}
+
+#[test]
+fn format_exits_with_an_error_when_no_input_files_are_found() {
+	let dir = tempfile::tempdir().unwrap();
+	let empty = format!("{}/*.nsi", dir.path().display());
+
+	let result = run("format", &[&empty]);
+
+	// Same as `check`: nothing to format is an error, not a formatting issue.
+	assert_eq!(result.code, Some(2));
+}
+
+#[test]
+fn format_warns_that_write_is_ignored_on_stdin() {
+	let mut child = Command::new(env!("CARGO_BIN_EXE_ardent"))
+		.args(["format", "--write"])
+		.stdin(Stdio::piped())
+		.stdout(Stdio::piped())
+		.stderr(Stdio::piped())
+		.spawn()
+		.expect("ardent runs");
+	child
+		.stdin
+		.take()
+		.unwrap()
+		.write_all(UNFORMATTED.as_bytes())
+		.unwrap();
+	let output = child.wait_with_output().unwrap();
+
+	assert_eq!(output.status.code(), Some(0));
+	assert_eq!(String::from_utf8(output.stdout).unwrap(), FORMATTED);
+	let stderr = String::from_utf8(output.stderr).unwrap();
+	assert!(stderr.contains("\"--write\" option is ignored"), "{stderr}");
 }
