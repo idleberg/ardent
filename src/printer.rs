@@ -1,5 +1,4 @@
-use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
+use std::collections::HashMap;
 
 use crate::CommentStyle as PreferredCommentStyle;
 use crate::FormatterOptions;
@@ -426,161 +425,74 @@ fn normalize_arg(
 }
 
 fn split_pipe_tokens(args: &[String]) -> Vec<String> {
-	args.iter()
-		.flat_map(|arg| {
-			if arg.starts_with('"') || arg.starts_with('\'') || arg.starts_with('`') {
-				return vec![arg.clone()];
-			}
-			if !arg.contains('|') || arg == "|" {
-				return vec![arg.clone()];
-			}
-			split_preserving_groups(arg, '|')
-		})
-		.collect()
+	split_unquoted(args, |rest| usize::from(rest.starts_with(b"|")))
 }
-
-fn split_preserving_groups(arg: &str, sep: char) -> Vec<String> {
-	let mut result = Vec::new();
-	let mut current = String::new();
-	let chars: Vec<char> = arg.chars().collect();
-	let mut i = 0;
-
-	while i < chars.len() {
-		if chars[i] == '$'
-			&& i + 1 < chars.len()
-			&& chars[i + 1] == '{'
-			&& let Some(end) = arg[i + 2..].find('}')
-		{
-			let group = &arg[i..i + 2 + end + 1];
-			current.push_str(group);
-			i += 2 + end + 1;
-			continue;
-		}
-
-		if chars[i] == sep {
-			if !current.is_empty() {
-				result.push(current.clone());
-				current.clear();
-			}
-			result.push(sep.to_string());
-			i += 1;
-			continue;
-		}
-
-		current.push(chars[i]);
-		i += 1;
-	}
-
-	if !current.is_empty() {
-		result.push(current);
-	}
-	result
-}
-
-static ARITHMETIC_INSTRUCTIONS: LazyLock<HashSet<&'static str>> =
-	LazyLock::new(|| HashSet::from(["intop", "intptrop"]));
-
-static ARITHMETIC_OPS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-	HashSet::from([
-		">>>", "||", "&&", "<<", ">>", "+", "-", "*", "/", "%", "|", "&", "^", "~", "!",
-	])
-});
-
-static SINGLE_CHAR_OPS: LazyLock<HashSet<char>> =
-	LazyLock::new(|| HashSet::from(['+', '-', '*', '/', '%', '|', '&', '^', '~', '!']));
 
 fn split_arithmetic_tokens(args: &[String]) -> Vec<String> {
+	split_unquoted(args, arithmetic_operator_len)
+}
+
+fn arithmetic_operator_len(rest: &[u8]) -> usize {
+	match rest {
+		[b'>', b'>', b'>', ..] => 3,
+		[b'|', b'|', ..] | [b'&', b'&', ..] | [b'<', b'<', ..] | [b'>', b'>', ..] => 2,
+		[
+			b'+' | b'-' | b'*' | b'/' | b'%' | b'|' | b'&' | b'^' | b'~' | b'!',
+			..,
+		] => 1,
+		_ => 0,
+	}
+}
+
+/// Splits every unquoted argument with [`split_operators`]; quoted strings stay whole.
+fn split_unquoted(args: &[String], op_len: fn(&[u8]) -> usize) -> Vec<String> {
 	args.iter()
 		.flat_map(|arg| {
 			if arg.starts_with('"') || arg.starts_with('\'') || arg.starts_with('`') {
-				return vec![arg.clone()];
+				vec![arg.clone()]
+			} else {
+				split_operators(arg, op_len)
 			}
-			if ARITHMETIC_OPS.contains(arg.as_str()) {
-				return vec![arg.clone()];
-			}
-			tokenize_arithmetic(arg)
 		})
 		.collect()
 }
 
-fn tokenize_arithmetic(arg: &str) -> Vec<String> {
+/// Splits `arg` into operands and operators, where `op_len` gives the length of the operator at
+/// the start of the remaining bytes (0 for none). `${...}` groups stay whole, and a `-` opening an
+/// operand is its sign. Operators are ASCII, so every cut lands on a character boundary.
+fn split_operators(arg: &str, op_len: fn(&[u8]) -> usize) -> Vec<String> {
+	let bytes = arg.as_bytes();
 	let mut result = Vec::new();
-	let mut current = String::new();
-	let mut last_was_op = true;
-	let chars: Vec<char> = arg.chars().collect();
-	let mut i = 0;
+	let (mut start, mut i) = (0, 0);
 
-	while i < chars.len() {
-		if chars[i] == '$'
-			&& i + 1 < chars.len()
-			&& chars[i + 1] == '{'
-			&& let Some(end) = arg[i + 2..].find('}')
+	while i < bytes.len() {
+		if bytes[i] == b'$'
+			&& bytes.get(i + 1) == Some(&b'{')
+			&& let Some(end) = find_group_end(bytes, i, b'{', b'}')
 		{
-			let group = &arg[i..i + 2 + end + 1];
-			current.push_str(group);
-			i += 2 + end + 1;
-			last_was_op = false;
+			i = end;
 			continue;
 		}
 
-		if i + 2 < chars.len() {
-			let three: String = chars[i..=i + 2].iter().collect();
-			if ARITHMETIC_OPS.contains(three.as_str()) {
-				if !current.is_empty() {
-					result.push(current.clone());
-					current.clear();
-				}
-				result.push(three);
-				last_was_op = true;
-				i += 3;
-				continue;
-			}
-		}
-
-		if i + 1 < chars.len() {
-			let two: String = chars[i..=i + 1].iter().collect();
-			if ARITHMETIC_OPS.contains(two.as_str()) {
-				if !current.is_empty() {
-					result.push(current.clone());
-					current.clear();
-				}
-				result.push(two);
-				last_was_op = true;
-				i += 2;
-				continue;
-			}
-		}
-
-		if SINGLE_CHAR_OPS.contains(&chars[i]) {
-			if chars[i] == '-' && last_was_op {
-				current.push(chars[i]);
-				i += 1;
-				continue;
-			}
-			if !current.is_empty() {
-				result.push(current.clone());
-				current.clear();
-			}
-			result.push(chars[i].to_string());
-			last_was_op = true;
+		let sign = bytes[i] == b'-' && bytes[start..i].iter().all(|&b| b == b'-');
+		let len = if sign { 0 } else { op_len(&bytes[i..]) };
+		if len == 0 {
 			i += 1;
 			continue;
 		}
 
-		current.push(chars[i]);
-		last_was_op = false;
-		i += 1;
+		if start < i {
+			result.push(arg[start..i].to_string());
+		}
+		result.push(arg[i..i + len].to_string());
+		i += len;
+		start = i;
 	}
 
-	if !current.is_empty() {
-		result.push(current);
+	if start < bytes.len() || result.is_empty() {
+		result.push(arg[start..].to_string());
 	}
-
-	if result.is_empty() {
-		vec![arg.to_string()]
-	} else {
-		result
-	}
+	result
 }
 
 fn join_with_compact_pipes(args: &[String]) -> String {
@@ -615,7 +527,7 @@ fn print_instruction(
 		.copied()
 		.unwrap_or(keyword);
 	let instr_params = INSTRUCTION_PARAMETERS.get(kw_lower.as_str());
-	let is_arithmetic = ARITHMETIC_INSTRUCTIONS.contains(kw_lower.as_str());
+	let is_arithmetic = matches!(kw_lower.as_str(), "intop" | "intptrop");
 
 	let split_args = if is_arithmetic {
 		split_arithmetic_tokens(args)
@@ -948,6 +860,41 @@ mod tests {
 	fn format_pipe_compact() {
 		let result = format_with_defaults("MessageBox MB_OK|MB_DEFBUTTON1 \"Hi\"\n");
 		assert_eq!(result, "MessageBox MB_OK|MB_DEFBUTTON1 \"Hi\"\n");
+	}
+
+	#[test]
+	fn format_pipe_non_ascii() {
+		for (input, expected) in [
+			("StrCpy $0 éé|${A}|B\n", "StrCpy $0 éé|${A}|B\n"),
+			("StrCpy $0 é|${A}\n", "StrCpy $0 é|${A}\n"),
+			(
+				"MessageBox MB_OK|${Ü}x|MB_TOPMOST \"Hi\"\n",
+				"MessageBox MB_OK|${Ü}x|MB_TOPMOST \"Hi\"\n",
+			),
+		] {
+			assert_eq!(format_with_defaults(input), expected);
+		}
+	}
+
+	#[test]
+	fn split_pipe_keeps_nested_group() {
+		let args = vec!["MB_OK|${A${B}|C}|X".to_string()];
+		assert_eq!(
+			split_pipe_tokens(&args),
+			vec!["MB_OK", "|", "${A${B}|C}", "|", "X"]
+		);
+	}
+
+	#[test]
+	fn format_arithmetic_non_ascii() {
+		let result = format_with_defaults("IntOp $0 ä+${Ö}é\n");
+		assert_eq!(result, "IntOp $0 ä + ${Ö}é\n");
+	}
+
+	#[test]
+	fn tokenize_arithmetic_keeps_nested_group() {
+		let result = tokenize_arithmetic("${A${B}+C}-1");
+		assert_eq!(result, vec!["${A${B}+C}", "-", "1"]);
 	}
 
 	#[test]
@@ -1306,6 +1253,10 @@ mod tests {
 		let args = vec!["MB_OK".to_string(), "|".to_string(), "MB_ICON".to_string()];
 		let result = join_with_compact_pipes(&args);
 		assert_eq!(result, "MB_OK|MB_ICON");
+	}
+
+	fn tokenize_arithmetic(arg: &str) -> Vec<String> {
+		split_operators(arg, arithmetic_operator_len)
 	}
 
 	#[test]
