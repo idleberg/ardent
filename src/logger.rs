@@ -1,10 +1,28 @@
 use std::fmt;
+use std::io::IsTerminal;
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
 pub(crate) static SILENT: AtomicBool = AtomicBool::new(false);
 
 pub fn is_silent() -> bool {
 	SILENT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Logs go to stderr, so color follows stderr being a terminal and `NO_COLOR` (https://no-color.org).
+fn use_color() -> bool {
+	static COLOR: OnceLock<bool> = OnceLock::new();
+	*COLOR.get_or_init(|| {
+		std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
+	})
+}
+
+fn paint(code: &str, value: &dyn fmt::Display) -> String {
+	if use_color() {
+		format!("\x1b[{code}m{value}\x1b[0m")
+	} else {
+		value.to_string()
+	}
 }
 
 fn is_unicode_supported() -> bool {
@@ -33,21 +51,23 @@ impl Level {
 		match self {
 			Level::Debug => {
 				let sym = if unicode { "⚙" } else { "D" };
-				format!("\x1b[90m{sym}\x1b[0m")
+				paint("90", &sym)
 			}
 			Level::Info => {
 				let sym = if unicode { "ℹ" } else { "i" };
-				format!("\x1b[36m{sym}\x1b[0m")
+				paint("36", &sym)
 			}
-			Level::Warn => "\x1b[43;30m WARN \x1b[0m".to_string(),
-			Level::Error => "\x1b[41;30m ERROR \x1b[0m".to_string(),
+			Level::Warn if !use_color() => "WARN".to_string(),
+			Level::Warn => paint("43;30", &" WARN "),
+			Level::Error if !use_color() => "ERROR".to_string(),
+			Level::Error => paint("41;30", &" ERROR "),
 			Level::Success => {
 				let sym = if unicode { "✔" } else { "√" };
-				format!("\x1b[32m{sym}\x1b[0m")
+				paint("32", &sym)
 			}
 			Level::Start => {
 				let sym = if unicode { "◐" } else { "*" };
-				format!("\x1b[35m{sym}\x1b[0m")
+				paint("35", &sym)
 			}
 		}
 	}
@@ -66,11 +86,11 @@ pub fn log(level: Level, args: fmt::Arguments<'_>) {
 }
 
 pub fn blue(value: &dyn fmt::Display) -> String {
-	format!("\x1b[34m{value}\x1b[0m")
+	paint("34", value)
 }
 
 pub fn dim(value: &dyn fmt::Display) -> String {
-	format!("\x1b[2m{value}\x1b[0m")
+	paint("2", value)
 }
 
 /// Logs at `$level` unless `--silent` is set. Warnings and errors bypass it.
