@@ -222,13 +222,8 @@ peg::parser! {
 	}
 }
 
-/// Strips a leading BOM and joins backslash-continued lines.
-pub fn preprocess(input: &str) -> String {
-	preprocess_with_map(input).0
-}
-
-/// Like [`preprocess`], but also returns a map from preprocessed byte offsets back to offsets
-/// in the input (after any BOM has been stripped).
+/// Strips a leading BOM and joins backslash-continued lines, returning a map from preprocessed
+/// byte offsets back to offsets in the input (after any BOM has been stripped).
 ///
 /// Each entry is a `(preprocessed_offset, source_offset)` pair marking the start of a run of
 /// bytes copied verbatim. Joining a continuation drops a newline, so without this map every
@@ -338,14 +333,14 @@ mod tests {
 	#[test]
 	fn preprocess_preserves_unicode() {
 		let input = "\u{FEFF}DetailPrint \"שלום\"\n";
-		let result = preprocess(input);
+		let result = preprocess_with_map(input).0;
 		assert_eq!(result, "DetailPrint \"שלום\"\n");
 	}
 
 	#[test]
 	fn preprocess_preserves_unicode_with_continuation() {
 		let input = "DetailPrint \\\n  \"こんにちは\"\n";
-		let result = preprocess(input);
+		let result = preprocess_with_map(input).0;
 		assert_eq!(result, "DetailPrint \"こんにちは\"\n");
 	}
 
@@ -796,49 +791,49 @@ mod tests {
 
 	#[test]
 	fn preprocess_strips_bom() {
-		let result = preprocess("\u{FEFF}hello");
+		let result = preprocess_with_map("\u{FEFF}hello").0;
 		assert_eq!(result, "hello");
 	}
 
 	#[test]
 	fn preprocess_no_bom() {
-		let result = preprocess("hello");
+		let result = preprocess_with_map("hello").0;
 		assert_eq!(result, "hello");
 	}
 
 	#[test]
 	fn preprocess_joins_continuation_lf() {
-		let result = preprocess("foo \\\n  bar");
+		let result = preprocess_with_map("foo \\\n  bar").0;
 		assert_eq!(result, "foo bar");
 	}
 
 	#[test]
 	fn preprocess_joins_continuation_lone_cr() {
-		let result = preprocess("foo \\\r  bar");
+		let result = preprocess_with_map("foo \\\r  bar").0;
 		assert_eq!(result, "foo bar");
 	}
 
 	#[test]
 	fn preprocess_joins_continuation_crlf() {
-		let result = preprocess("foo \\\r\n  bar");
+		let result = preprocess_with_map("foo \\\r\n  bar").0;
 		assert_eq!(result, "foo bar");
 	}
 
 	#[test]
 	fn preprocess_no_continuation() {
-		let result = preprocess("foo \\ bar");
+		let result = preprocess_with_map("foo \\ bar").0;
 		assert_eq!(result, "foo \\ bar");
 	}
 
 	#[test]
 	fn preprocess_joins_continuation_trailing_whitespace_lf() {
-		let result = preprocess("foo \\  \n  bar");
+		let result = preprocess_with_map("foo \\  \n  bar").0;
 		assert_eq!(result, "foo bar");
 	}
 
 	#[test]
 	fn preprocess_joins_continuation_trailing_whitespace_crlf() {
-		let result = preprocess("foo \\ \t\r\n  bar");
+		let result = preprocess_with_map("foo \\ \t\r\n  bar").0;
 		assert_eq!(result, "foo bar");
 	}
 

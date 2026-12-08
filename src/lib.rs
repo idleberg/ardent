@@ -23,19 +23,19 @@
 #![warn(missing_docs)]
 
 /// Canonical casing lookup table for NSIS instructions.
-pub mod canonical_casing;
+mod canonical_casing;
 /// Canonical casing lookup table for NSIS bundled include library macros.
-pub mod canonical_includes;
+mod canonical_includes;
 /// Canonical parameter lookup tables for NSIS instructions.
-pub mod canonical_parameters;
+mod canonical_parameters;
 /// Canonical casing lookup tables for NSIS built-in variables, defines and language strings.
-pub mod canonical_variables;
+mod canonical_variables;
 /// PEG-based parser that produces a concrete syntax tree from NSIS source.
-pub mod parser;
+mod parser;
 /// Pretty-printer that renders a CST back to formatted NSIS source.
-pub mod printer;
+mod printer;
 /// Block-structure rules defining which keywords open, close, or continue blocks.
-pub mod rules;
+mod rules;
 
 use parser::parse;
 use printer::print;

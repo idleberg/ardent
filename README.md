@@ -43,7 +43,7 @@ The binary is at `target/release/ardent`.
 
 ## CLI Usage
 
-```
+```text
 ardent [OPTIONS] [COMMAND]
 
 Commands:
@@ -125,6 +125,7 @@ let formatter = Formatter::new(FormatterOptions {
     indent_size: 2,
     trim_empty_lines: true,
     print_width: 120,
+    ..Default::default()
 }).expect("valid options");
 
 let input = r#"section "My Section"
@@ -144,6 +145,7 @@ Returns `None` if the input is already formatted, or `Some(formatted)` if it nee
 use ardent::{FormatterOptions, Formatter};
 
 let formatter = Formatter::new(FormatterOptions::default()).unwrap();
+let input = "DetailPrint \"Hello\"\r\n";
 
 match formatter.check(input).unwrap() {
     None => println!("Already formatted"),
