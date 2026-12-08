@@ -3,6 +3,7 @@
 	"workspaces": ["tasks", "web"],
 	"trustedDependencies": ["esbuild", "sharp"],
 	"devDependencies": {
+		"@nsis/dent-cli": "0.10.6",
 		"@nsis/dent-spec": "0.1.0"
 	}
 }

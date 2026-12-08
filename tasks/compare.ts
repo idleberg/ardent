@@ -1,5 +1,5 @@
 import { $, Glob } from "bun";
-import { statSync } from "fs";
+import { existsSync, statSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { unlinkSync, writeFileSync } from "fs";
@@ -44,6 +44,14 @@ if (files.length === 0) {
 	process.exit(1);
 }
 
+// Pinned in package.json, so CI and local runs compare against the same dent.
+const dent = join(import.meta.dir, "..", "node_modules", ".bin", "dent");
+
+if (!existsSync(dent)) {
+	console.error("Cannot find @nsis/dent-cli. Run `bun install`.");
+	process.exit(1);
+}
+
 let pass = 0;
 let fail = 0;
 
@@ -53,7 +61,7 @@ for (const f of files) {
 
 	try {
 		const bunResult =
-			await $`bunx @nsis/dent-cli format ${f}`.quiet().nothrow();
+			await $`${dent} format ${f}`.quiet().nothrow();
 		const rustResult =
 			await $`./target/release/ardent format ${f}`.quiet().nothrow();
 
