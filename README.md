@@ -12,8 +12,6 @@ Ardent formats NSIS scripts, conforming to the [dent-spec](https://github.com/id
 
 The specification defines the style — casing, indentation, blank lines, quoting and wrapping — as prose, data tables and byte-exact conformance cases. Ardent generates its lookup tables from those tables (`mise run spec:codegen`) and runs those cases as tests, so it and [`dent`](https://www.npmjs.org/package/@nsis/dent-cli), the TypeScript implementation, cannot drift apart. Where Ardent and a case disagree, Ardent is wrong.
 
-Ardent is written in Rust, which makes distribution easier for people outside the NodeJS ecosystem.
-
 ## Installation
 
 > [!TIP]
