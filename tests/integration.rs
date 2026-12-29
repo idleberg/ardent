@@ -470,3 +470,25 @@ fn label_with_trailing_block_comment_unchanged() {
 	assert_eq!(first, input);
 	assert_eq!(f.format(&first).unwrap(), first);
 }
+
+// Lowercasing changes a letter's byte length: `İ` grows, `ẞ` shrinks.
+#[test]
+fn argument_with_growing_letters_before_equals_unchanged() {
+	let f = formatter_lf();
+	let input = "DetailPrint İİ=x\n";
+	assert_eq!(f.format(input).unwrap(), input);
+}
+
+#[test]
+fn argument_with_shrinking_letters_before_equals_unchanged() {
+	let f = formatter_lf();
+	let input = "DetailPrint ẞẞ=x\n";
+	assert_eq!(f.format(input).unwrap(), input);
+}
+
+#[test]
+fn known_prefix_with_non_ascii_value_gets_canonical_spelling() {
+	let f = formatter_lf();
+	let input = "File /ONAME=İ.txt x\n";
+	assert_eq!(f.format(input).unwrap(), "File /oname=İ.txt x\n");
+}

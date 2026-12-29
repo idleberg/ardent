@@ -387,8 +387,9 @@ fn normalize_arg(
 	if let Some(eq_idx) = arg.find('=')
 		&& eq_idx > 0
 	{
-		let prefix_lower = &lower[..=eq_idx];
-		if let Some(&canonical) = GLOBAL_PARAMETER_PREFIXES.get(prefix_lower) {
+		// Cut before lowercasing: `eq_idx` is only valid in `arg`, as lowercasing can change byte lengths.
+		let prefix_lower = arg[..=eq_idx].to_lowercase();
+		if let Some(&canonical) = GLOBAL_PARAMETER_PREFIXES.get(prefix_lower.as_str()) {
 			return format!("{}{}", canonical, normalize_variables(&arg[eq_idx + 1..]));
 		}
 	}
