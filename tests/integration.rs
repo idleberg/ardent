@@ -263,6 +263,89 @@ fn intop_right_shift_not_confused_with_unsigned() {
 }
 
 #[test]
+fn pipe_as_argument_is_printed_as_written() {
+	let f = formatter_lf();
+	for line in [
+		"!if 0 || 1\n!else if 0 || 1\n!endif\n",
+		"!if 0||1\n!else if 0||1\n!endif\n",
+		"!ifdef A | B\n!endif\n",
+		"!ifdef A|B\n!endif\n",
+		"!define /math X 1 | 2\n",
+		"!define /math X 1|2\n",
+		"!insertmacro M a | b\n",
+		"!insertmacro M a|b\n",
+		"${M} a | b\n",
+		"${M} a |b\n",
+		"${M} a|b\n",
+	] {
+		assert_eq!(f.format(line).unwrap(), line);
+	}
+}
+
+#[test]
+fn pipe_in_flag_list_is_joined() {
+	let f = formatter_lf();
+	for (input, expected) in [
+		(
+			"MessageBox mb_ok | mb_iconstop \"a | b\"\n",
+			"MessageBox MB_OK|MB_ICONSTOP \"a | b\"\n",
+		),
+		(
+			"SetFileAttributes a.ini hidden |READONLY| system\n",
+			"SetFileAttributes a.ini HIDDEN|READONLY|SYSTEM\n",
+		),
+		(
+			"CreateShortCut a.lnk a.exe \"\" \"\" 0 SW_SHOWNORMAL alt | control | F5\n",
+			"CreateShortcut a.lnk a.exe \"\" \"\" 0 SW_SHOWNORMAL ALT|CONTROL|F5\n",
+		),
+	] {
+		assert_eq!(f.format(input).unwrap(), expected);
+	}
+}
+
+#[test]
+fn variables_next_to_pipe_are_canonical() {
+	let f = formatter_lf();
+	for (input, expected) in [
+		(
+			"StrCpy $0 $instdir|$windir\n",
+			"StrCpy $0 $INSTDIR|$WINDIR\n",
+		),
+		(
+			"!insertmacro M $instdir | $windir\n",
+			"!insertmacro M $INSTDIR | $WINDIR\n",
+		),
+		("${M} a|$instdir\n", "${M} a|$INSTDIR\n"),
+		(
+			"MessageBox $instdir | ${nsisdir} \"Hi\"\n",
+			"MessageBox $INSTDIR|${NSISDIR} \"Hi\"\n",
+		),
+	] {
+		assert_eq!(f.format(input).unwrap(), expected);
+	}
+}
+
+#[test]
+fn wrapping_breaks_around_pipe_arguments_but_not_flag_lists() {
+	let f = Formatter::new(FormatterOptions {
+		end_of_line: Some(EndOfLine::Lf),
+		print_width: 40,
+		..Default::default()
+	})
+	.unwrap();
+	assert_eq!(
+		f.format("!insertmacro SetFlags FIRST_FLAG | SECOND_FLAG\n")
+			.unwrap(),
+		"!insertmacro SetFlags FIRST_FLAG | \\\n\tSECOND_FLAG\n"
+	);
+	assert_eq!(
+		f.format("SetFileAttributes $0 READONLY | HIDDEN | SYSTEM\n")
+			.unwrap(),
+		"SetFileAttributes $0 \\\n\tREADONLY|HIDDEN|SYSTEM\n"
+	);
+}
+
+#[test]
 fn format_fixture_quotes() {
 	let input = include_str!("./fixtures/quotes.nsi");
 	let f = formatter_lf();

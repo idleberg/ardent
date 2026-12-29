@@ -500,12 +500,16 @@ fn print_instruction(
 		.copied()
 		.unwrap_or(keyword);
 	let instr_params = INSTRUCTION_PARAMETERS.get(kw_lower.as_str());
-	let is_arithmetic = matches!(kw_lower.as_str(), "intop" | "intptrop");
+	// Elsewhere a `|` is an ordinary argument, or part of one, and joining it changes the script (§8.2).
+	let takes_flag_list = matches!(
+		kw_lower.as_str(),
+		"createshortcut" | "messagebox" | "setfileattributes"
+	);
 
-	let split_args = if is_arithmetic {
-		split_arithmetic_tokens(args)
-	} else {
-		split_pipe_tokens(args)
+	let split_args = match kw_lower.as_str() {
+		"intop" | "intptrop" => split_arithmetic_tokens(args),
+		_ if takes_flag_list => split_pipe_tokens(args),
+		_ => args.to_vec(),
 	};
 
 	let normalized: Vec<String> = split_args
@@ -519,7 +523,7 @@ fn print_instruction(
 		&normalized,
 		trailing.as_deref(),
 		&indent_str(level, options),
-		is_arithmetic,
+		takes_flag_list,
 		options,
 		eol,
 	)
@@ -547,15 +551,15 @@ fn wrap_instruction(
 	args: &[String],
 	trailing_comment: Option<&str>,
 	indent: &str,
-	is_arithmetic: bool,
+	takes_flag_list: bool,
 	options: &FormatterOptions,
 	eol: &str,
 ) -> String {
 	let join_fn = |tokens: &[String]| -> String {
-		if is_arithmetic {
-			tokens.join(" ")
-		} else {
+		if takes_flag_list {
 			join_with_compact_pipes(tokens)
+		} else {
+			tokens.join(" ")
 		}
 	};
 
@@ -584,10 +588,10 @@ fn wrap_instruction(
 	let mut result_lines: Vec<String> = Vec::new();
 	let mut current = format!("{indent}{keyword}");
 
-	let words = if is_arithmetic {
-		args.to_vec()
-	} else {
+	let words = if takes_flag_list {
 		group_pipes(args)
+	} else {
+		args.to_vec()
 	};
 
 	for arg in &words {
