@@ -45,12 +45,23 @@ if (files.length === 0) {
 }
 
 // Pinned in package.json, so CI and local runs compare against the same dent.
-const dent = join(import.meta.dir, "..", "node_modules", ".bin", "dent");
+// `DENT_CLI_DIR` overrides it with a checkout, run from source to avoid stale builds.
+const cliDir = process.env.DENT_CLI_DIR;
+const dentPath = cliDir
+	? join(cliDir, "src", "main.ts")
+	: join(import.meta.dir, "..", "node_modules", ".bin", "dent");
 
-if (!existsSync(dent)) {
-	console.error("Cannot find @nsis/dent-cli. Run `bun install`.");
+if (!existsSync(dentPath)) {
+	console.error(
+		cliDir
+			? `Cannot find ${dentPath}. Check DENT_CLI_DIR.`
+			: "Cannot find @nsis/dent-cli. Run `bun install`.",
+	);
 	process.exit(1);
 }
+
+const dent = cliDir ? [process.execPath, dentPath] : [dentPath];
+console.log(`Comparing against ${dentPath}\n`);
 
 let pass = 0;
 let fail = 0;

@@ -44,7 +44,8 @@ disagree, Ardent is wrong, and a formatting rule change belongs in the specifica
 - `tests/conformance.rs` runs every case the specification ships. It skips with a warning when
   `@nsis/dent-spec` is not installed; point `DENT_SPEC_DIR` at a local checkout to run it anyway.
 - `tasks/compare.ts` (`mise run compare`) still diffs Ardent against the TypeScript implementation on
-  arbitrary files, which is useful on real-world corpora that the cases do not cover.
+  arbitrary files, which is useful on real-world corpora that the cases do not cover. Set
+  `DENT_CLI_DIR` to a local `dent-cli` checkout to compare against unreleased changes.
 
 ## NSIS Language Reference
 
