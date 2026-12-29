@@ -13,6 +13,7 @@ pnpm-lock.yaml
 .code-review-graph/
 
 # project-specific
+mise.local.toml
 *.nsi
 *.nsh
 
