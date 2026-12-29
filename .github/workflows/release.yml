@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+
+  # A dry run: builds, signs and notarizes like a tag, but publishes no release, crate or image.
   workflow_dispatch:
 
 permissions:
@@ -94,10 +96,40 @@ jobs:
             exit 1
           fi
 
+      # Before zipping, so the zip carries the signed binary. Keychain and certificate
+      # live in RUNNER_TEMP and go away with the runner.
+      - name: Sign binary
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          BINARY: ./target/${{ matrix.target }}/release/ardent
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD=$(openssl rand -base64 24)
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -f pkcs12 \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$BINARY"
+          codesign -dv --verbose=4 "$BINARY"
+
+      # A tag sets the version; a run on a branch keeps the one in Cargo.toml.
       - name: Get version
         id: version
         shell: bash
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            VERSION=${GITHUB_REF_NAME#v}
+          else
+            VERSION=$(cargo pkgid | sed 's/.*[#@]//')
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Create zip
         shell: bash
@@ -109,6 +141,25 @@ jobs:
           fi
           7z a "ardent-${{ steps.version.outputs.VERSION }}-${{ matrix.artifact-name }}.zip" \
             "./target/${{ matrix.target }}/release/${BIN}" LICENSE
+
+      # No stapling: a bare binary or a zip can't hold the ticket, so Gatekeeper looks
+      # it up online on first run. A rejection can still exit 0, so the status decides.
+      - name: Notarize
+        if: runner.os == 'macOS'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY.p8"
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$KEY_PATH"
+          AUTH=(--key "$KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER")
+          RESULT=$(xcrun notarytool submit ardent-*.zip "${AUTH[@]}" --wait --output-format json) || true
+          echo "$RESULT"
+          if [ "$(jq -r .status <<<"$RESULT")" != Accepted ]; then
+            xcrun notarytool log "$(jq -r .id <<<"$RESULT")" "${AUTH[@]}"
+            exit 1
+          fi
 
       - name: Set up Installua
         if: matrix.installer
@@ -152,8 +203,10 @@ jobs:
           name: ardent-${{ matrix.artifact-name }}
           path: ardent-*
 
+  # The publishing jobs run for a tag only. `docker` needs both, so a dry run skips it too.
   create-release:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Download artifacts
@@ -174,6 +227,7 @@ jobs:
 
   publish-to-crates:
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
